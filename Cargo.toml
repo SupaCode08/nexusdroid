@@ -1,0 +1,20 @@
+[package]
+name = "aosp-play"
+version = "1.1.0"
+edition = "2021"
+
+[dependencies]
+eframe = "0.29"
+raw-window-handle = "0.6"
+rfd = "0.15"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Input_KeyboardAndMouse",
+] }
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

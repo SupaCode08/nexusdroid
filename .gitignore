@@ -1,0 +1,8 @@
+/target
+**/*.rs.bk
+*.exe
+*.keystore
+nexus-home/build/
+nexus-home/*.apk
+.DS_Store
+Thumbs.db

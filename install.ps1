@@ -58,7 +58,7 @@ foreach ($p in @("$sdk\cmdline-tools\latest\bin", "$sdk\platform-tools", "$sdk\e
 # 4. Install platform-tools, emulator, and Android 15 (Google Play x86_64)
 Write-Host "Installing platform-tools, emulator, and Android 15 Google Play image (~2 GB)..." -ForegroundColor Cyan
 1..30 | ForEach-Object { 'y' } | & $sdkmgr --licenses | Out-Null
-& $sdkmgr "platform-tools" "emulator" "platforms;android-35" "system-images;android-35;google_apis_playstore;x86_64"
+& $sdkmgr "platform-tools" "emulator" "system-images;android-35;google_apis_playstore;x86_64"
 
 # 5. Create & tune AVD
 $avdmgr = "$sdk\cmdline-tools\latest\bin\avdmanager.bat"
@@ -116,7 +116,13 @@ foreach ($line in $cfg) {
 foreach ($k in $overrides.Keys) { if (-not $seen.ContainsKey($k)) { $updated += "$k=$($overrides[$k])" } }
 Set-Content -Path $cfgPath -Value $updated -Encoding ASCII
 
-# 6. Build AOSP-Play.exe if Rust is installed and Cargo.toml is present
+# 6. Enable NTFS transparent compression to cut disk usage by ~35-50%
+Write-Host "Applying NTFS compression to save disk space..." -ForegroundColor Cyan
+compact.exe /c /s:"$avd" /i /q | Out-Null
+compact.exe /c /s:"$sdk\system-images" /exe:lzx /i /q | Out-Null
+compact.exe /c /s:"$sdk\emulator" /exe:lzx /i /q | Out-Null
+
+# 7. Build AOSP-Play.exe if Rust is installed and Cargo.toml is present
 if ((Test-Path "$PSScriptRoot\Cargo.toml") -and (Get-Command cargo -ErrorAction SilentlyContinue)) {
     Write-Host "Building NexusDroid (AOSP-Play.exe)..." -ForegroundColor Cyan
     Push-Location $PSScriptRoot

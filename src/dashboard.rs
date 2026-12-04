@@ -3,7 +3,7 @@ use crate::icons::Icon;
 use crate::theme::*;
 use crate::win32_embed;
 use eframe::egui::{self, vec2, Stroke};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -15,6 +15,7 @@ const TOAST_FOR: Duration = Duration::from_secs(4);
 #[derive(Default)]
 struct Shared {
     running: HashMap<String, String>, // avd name -> serial
+    open_windows: HashSet<String>,    // avd names whose player window is open
     toast: Option<(String, bool, Instant)>,
     creating: bool,
     created: bool,
@@ -68,18 +69,31 @@ impl Dashboard {
         let avds = adb::list_avds();
         let shared = Arc::new(Mutex::new(Shared::default()));
 
-        // One `adb devices` every few seconds; names are cached per serial.
+        // One `adb devices` + window scan every 2.5s off the UI thread so dragging never stutters.
         let poll_shared = Arc::clone(&shared);
         let poll_ctx = ctx.clone();
+        let initial_names: Vec<String> = avds.iter().map(|a| a.name.clone()).collect();
         thread::spawn(move || {
             let mut names = HashMap::new();
+            let mut known = initial_names;
             loop {
                 let map: HashMap<String, String> =
                     adb::running_devices(&mut names).into_iter().map(|(s, n)| (n, s)).collect();
+                for k in map.keys() {
+                    if !known.contains(k) {
+                        known.push(k.clone());
+                    }
+                }
+                let open: HashSet<String> = known
+                    .iter()
+                    .filter(|n| win32_embed::find_window_by_title(&player_title(n)).is_some())
+                    .cloned()
+                    .collect();
                 let changed = {
                     let mut st = lock(&poll_shared);
-                    let changed = st.running != map;
+                    let changed = st.running != map || st.open_windows != open;
                     st.running = map;
+                    st.open_windows = open;
                     changed
                 };
                 if changed {
@@ -140,7 +154,7 @@ impl Dashboard {
 
 impl eframe::App for Dashboard {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let (running, toast, creating, created) = {
+        let (running, open_windows, toast, creating, created) = {
             let mut st = lock(&self.shared);
             if st.toast.as_ref().map_or(false, |(_, _, at)| at.elapsed() > TOAST_FOR) {
                 st.toast = None;
@@ -150,6 +164,7 @@ impl eframe::App for Dashboard {
             }
             (
                 st.running.clone(),
+                st.open_windows.clone(),
                 st.toast.as_ref().map(|(m, e, _)| (m.clone(), *e)),
                 st.creating,
                 std::mem::take(&mut st.created),
@@ -188,7 +203,7 @@ impl eframe::App for Dashboard {
                         ui.spacing_mut().item_spacing.y = 10.0;
                         for avd in &self.avds {
                             let serial = running.get(&avd.name).cloned();
-                            let window_open = win32_embed::find_window_by_title(&player_title(&avd.name)).is_some();
+                            let window_open = open_windows.contains(&avd.name);
                             if let Some(a) = device_row(ui, avd, serial, window_open) {
                                 action = Some(a);
                             }
@@ -478,6 +493,7 @@ fn device_row(ui: &mut egui::Ui, avd: &AvdConfig, serial: Option<String>, window
 
 pub fn run() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
+        vsync: false,
         viewport: egui::ViewportBuilder::default()
             .with_title("NexusDroid")
             .with_icon(Arc::new(window_icon()))

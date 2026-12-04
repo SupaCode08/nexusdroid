@@ -819,6 +819,7 @@ pub fn run(name: String, cold: bool) -> eframe::Result<()> {
         [(820.0 - TAB_BAR_H) * w / hgt, 820.0]
     };
     let options = eframe::NativeOptions {
+        vsync: false,
         viewport: egui::ViewportBuilder::default()
             .with_title(&title)
             .with_icon(Arc::new(window_icon()))

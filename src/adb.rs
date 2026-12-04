@@ -505,6 +505,7 @@ pub fn optimize(serial: &str, refresh: u32) -> Result<String, String> {
     let script = format!(
         "for k in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $k 0; done; \
          for o in $(cmd overlay list | grep -o '\\[x\\] [^ ]*emulation[^ ]*' | cut -c5-); do cmd overlay disable $o; done; \
+         cmd overlay disable com.android.internal.systemui.navbar.gestural >/dev/null 2>&1; \
          settings put system peak_refresh_rate {refresh}; settings put system min_refresh_rate {refresh}; \
          settings put global wifi_scan_always_enabled 0; settings put global ble_scan_always_enabled 0; \
          settings put secure location_mode 0; \
@@ -517,19 +518,6 @@ pub fn optimize(serial: &str, refresh: u32) -> Result<String, String> {
          fi"
     );
     run_adb(&["-s", serial, "shell", &script])
-}
-
-/// Home, then swipe up: the app drawer is the home screen (Pixel Launcher's own
-/// home layout is permission-locked, so icons cannot be placed there from adb).
-/// `w`/`h` are the current on-screen device size in pixels.
-pub fn open_all_apps(serial: &str, w: u32, h: u32) -> Result<String, String> {
-    let x = w * 3 / 4;
-    let script = format!(
-        "input keyevent KEYCODE_HOME; sleep 0.4; input swipe {x} {} {x} {} 120",
-        h * 7 / 10,
-        h / 10
-    );
-    run_adb(&["-s", serial, "shell", &script]).map(|_| String::new())
 }
 
 pub fn take_screenshot(serial: &str) -> Result<String, String> {
@@ -558,7 +546,10 @@ pub struct AppTab {
 }
 
 fn is_system_ui(pkg: &str) -> bool {
-    pkg.contains("launcher") || pkg == "com.android.systemui" || pkg == "android"
+    pkg.contains("launcher")
+        || pkg == "com.android.systemui"
+        || pkg == "android"
+        || pkg == "com.nexusdroid.home"
 }
 
 fn app_label(pkg: &str) -> String {
@@ -641,7 +632,14 @@ pub fn open_app(serial: &str, pkg: &str) -> Result<String, String> {
 }
 
 pub fn close_app(serial: &str, pkg: &str) -> Result<String, String> {
-    run_adb(&["-s", serial, "shell", "am", "force-stop", pkg]).map(|_| String::new())
+    // Force-stop the app AND remove its task(s) from Recents so it stays closed.
+    let script = format!(
+        "am force-stop {pkg}; \
+         for id in $(dumpsys activity recents | awk '/Recent #/{{t=$0}} /mActivityComponent={pkg}\\//{{if (match(t, /#[0-9]+/)) print substr(t, RSTART+1, RLENGTH-1)}}'); do \
+           am stack remove $id >/dev/null 2>&1; \
+         done"
+    );
+    run_adb(&["-s", serial, "shell", &script]).map(|_| String::new())
 }
 
 pub fn rotate(serial: &str) -> Result<String, String> {

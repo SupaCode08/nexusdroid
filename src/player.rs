@@ -7,6 +7,7 @@ use crate::theme::*;
 use crate::win32_embed::{self, KeyEdge};
 use eframe::egui::{self, pos2, vec2, Color32, Sense};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering::Relaxed};
@@ -37,6 +38,7 @@ struct State {
     toast: Option<(String, bool, Instant)>,
     tabs: Vec<AppTab>,
     active_pkg: Option<String>,
+    closed_pkgs: HashSet<String>,
     gone: bool,
     emu_child: Option<Child>,
     recorder: Option<Child>,
@@ -80,6 +82,7 @@ impl Player {
             toast: None,
             tabs: Vec::new(),
             active_pkg: None,
+            closed_pkgs: HashSet::new(),
             gone: false,
             emu_child: None,
             recorder: None,
@@ -161,7 +164,11 @@ impl Player {
     }
 
     fn open_tab(&self, pkg: &str) {
-        lock(&self.st).active_pkg = Some(pkg.to_string());
+        {
+            let mut s = lock(&self.st);
+            s.closed_pkgs.remove(pkg);
+            s.active_pkg = Some(pkg.to_string());
+        }
         let pkg = pkg.to_string();
         self.run_action("", move |s| adb::open_app(&s, &pkg));
     }
@@ -169,6 +176,7 @@ impl Player {
     fn close_tab(&self, pkg: &str) {
         {
             let mut s = lock(&self.st);
+            s.closed_pkgs.insert(pkg.to_string());
             s.tabs.retain(|t| t.pkg != pkg);
             if s.active_pkg.as_deref() == Some(pkg) {
                 s.active_pkg = None;
@@ -178,14 +186,10 @@ impl Player {
         self.run_action("", move |s| adb::close_app(&s, &pkg));
     }
 
-    /// Home shows every app: Home key, then the launcher's app drawer.
+    /// Home key directly opens NexusHome (all apps on Home).
     fn go_home(&self) {
         lock(&self.st).active_pkg = None;
-        let (mut w, mut h) = (self.cfg.width, self.cfg.height);
-        if self.rotated {
-            std::mem::swap(&mut w, &mut h);
-        }
-        self.run_action("", move |s| adb::open_all_apps(&s, w, h));
+        self.run_action("", |s| adb::send_key(&s, "KEYCODE_HOME"));
     }
 
     fn install(&self, path: PathBuf) {
@@ -341,10 +345,8 @@ fn boot(st: Arc<Mutex<State>>, ctx: egui::Context, cfg: AvdConfig, cold: bool, k
                 // Show Android immediately; run debloat/optimize in the background so loading ends faster.
                 let s_bg = serial.clone();
                 let refresh = cfg.refresh;
-                let (w, h) = (cfg.width, cfg.height);
                 thread::spawn(move || {
                     let _ = adb::optimize(&s_bg, refresh);
-                    let _ = adb::open_all_apps(&s_bg, w, h);
                 });
                 update(&|s| {
                     s.phase = Phase::Ready;
@@ -395,8 +397,6 @@ fn spawn_worker(ctx: egui::Context, st: Arc<Mutex<State>>, sig: Arc<Signals>, na
         let mut tick: u32 = 0;
         let mut fails = 0;
         loop {
-            thread::sleep(Duration::from_millis(250));
-            tick = tick.wrapping_add(1);
             let (phase, serial, gone) = {
                 let s = lock(&st);
                 (s.phase, s.serial.clone(), s.gone)
@@ -405,6 +405,11 @@ fn spawn_worker(ctx: egui::Context, st: Arc<Mutex<State>>, sig: Arc<Signals>, na
                 return;
             }
             let embedded = sig.embedded.load(Relaxed);
+            // Poll at 60Hz (16ms) while booting/unembedded so the black Qt window never flashes on screen.
+            let sleep_ms = if phase == Phase::Booting || !embedded { 16 } else { 250 };
+            thread::sleep(Duration::from_millis(sleep_ms));
+            tick = tick.wrapping_add(1);
+
             if phase != Phase::Failed && (!embedded || tick % 8 == 0) {
                 win32_embed::hide_qt_toolbar_by_title();
                 if let Some(emu) = win32_embed::find_window_by_title_contains(&title) {
@@ -419,9 +424,13 @@ fn spawn_worker(ctx: egui::Context, st: Arc<Mutex<State>>, sig: Arc<Signals>, na
                 continue;
             };
             match adb::app_tabs(&serial) {
-                Ok((tabs, active)) => {
+                Ok((mut tabs, active)) => {
                     fails = 0;
                     let mut s = lock(&st);
+                    if let Some(ref act) = active {
+                        s.closed_pkgs.remove(act);
+                    }
+                    tabs.retain(|t| !s.closed_pkgs.contains(&t.pkg));
                     if s.tabs != tabs || s.active_pkg != active {
                         s.tabs = tabs;
                         s.active_pkg = active;

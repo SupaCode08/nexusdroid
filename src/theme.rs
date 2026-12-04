@@ -29,6 +29,29 @@ pub fn semi() -> FontFamily {
     FontFamily::Name("semi".into())
 }
 
+// ---------- app icon ----------
+
+const APP_ICON_PNG: &[u8] = include_bytes!("../assets/app_icon.png");
+
+fn decoded_app_icon() -> (Vec<u8>, u32, u32) {
+    let img = image::load_from_memory(APP_ICON_PNG)
+        .expect("valid app_icon.png")
+        .into_rgba8();
+    let (w, h) = img.dimensions();
+    (img.into_raw(), w, h)
+}
+
+pub fn window_icon() -> egui::IconData {
+    let (rgba, width, height) = decoded_app_icon();
+    egui::IconData { rgba, width, height }
+}
+
+pub fn app_logo_texture(ctx: &egui::Context) -> egui::TextureHandle {
+    let (rgba, w, h) = decoded_app_icon();
+    let color_img = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+    ctx.load_texture("nexusdroid_logo", color_img, egui::TextureOptions::LINEAR)
+}
+
 // ---------- language ----------
 
 static ENGLISH: AtomicBool = AtomicBool::new(false);

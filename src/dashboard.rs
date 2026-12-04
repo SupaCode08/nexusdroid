@@ -4,6 +4,7 @@ use crate::theme::*;
 use crate::win32_embed;
 use eframe::egui::{self, vec2, Stroke};
 use std::collections::HashMap;
+use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -32,6 +33,7 @@ pub struct Dashboard {
     new_cfg: AvdConfig,
     edit_cfg: Option<AvdConfig>,
     shared: Arc<Mutex<Shared>>,
+    logo: egui::TextureHandle,
 }
 
 pub fn name_error(name: &str, existing: &[AvdConfig]) -> Option<&'static str> {
@@ -54,7 +56,7 @@ pub fn open_player(name: &str, cold: bool) -> Result<(), String> {
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut cmd = Command::new(exe);
-    cmd.args(["--player", name]);
+    cmd.args(["--player", name]).creation_flags(0x0800_0000);
     if cold {
         cmd.arg("--cold");
     }
@@ -88,7 +90,8 @@ impl Dashboard {
         });
 
         let new_cfg = new_device_cfg(avds.len());
-        Self { avds, show_create: false, new_cfg, edit_cfg: None, shared }
+        let logo = app_logo_texture(ctx);
+        Self { avds, show_create: false, new_cfg, edit_cfg: None, shared, logo }
     }
 
     fn toast(&self, msg: impl Into<String>, err: bool) {
@@ -228,14 +231,8 @@ impl Dashboard {
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    let (m, _) = ui.allocate_exact_size(vec2(28.0, 28.0), egui::Sense::hover());
-                    ui.painter().rect_filled(m, 8.0, ACCENT);
-                    ui.painter().rect_stroke(
-                        egui::Rect::from_center_size(m.center(), vec2(14.0, 10.0)),
-                        2.0,
-                        Stroke::new(1.6_f32, egui::Color32::WHITE),
-                    );
-                    ui.add_space(4.0);
+                    ui.add(egui::Image::new(&self.logo).fit_to_exact_size(vec2(30.0, 30.0)));
+                    ui.add_space(6.0);
                     ui.label(h("NexusDroid", 16.0, INK));
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -483,6 +480,7 @@ pub fn run() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("NexusDroid")
+            .with_icon(Arc::new(window_icon()))
             .with_inner_size([880.0, 560.0])
             .with_min_inner_size([640.0, 400.0]),
         ..Default::default()

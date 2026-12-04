@@ -821,6 +821,7 @@ pub fn run(name: String, cold: bool) -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(&title)
+            .with_icon(Arc::new(window_icon()))
             .with_inner_size(size)
             .with_min_inner_size([480.0, 320.0])
             .with_drag_and_drop(true),

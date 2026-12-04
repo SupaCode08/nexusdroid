@@ -415,11 +415,30 @@ pub fn launch_emulator(cfg: &AvdConfig, cold_boot: bool) -> Result<Child, String
         let _ = save_avd_config(cfg);
     }
 
-    Command::new(emu_bin())
+    // Launch qemu-system-x86_64.exe directly with CREATE_NO_WINDOW to prevent emulator.exe's
+    // console wrapper from flashing a black CMD window on Start.
+    let emu_dir = sdk_dir().join("emulator");
+    let qemu_bin = emu_dir.join("qemu").join("windows-x86_64").join("qemu-system-x86_64.exe");
+    let bin = if qemu_bin.exists() { qemu_bin } else { emu_bin() };
+
+    let mut path_entries = vec![
+        emu_dir.join("lib64"),
+        emu_dir.join("lib64").join("qt").join("lib"),
+        emu_dir.join("lib64").join("gles_swiftshader"),
+        emu_dir.join("lib64").join("vulkan"),
+    ];
+    if let Some(existing) = env::var_os("PATH") {
+        path_entries.extend(env::split_paths(&existing));
+    }
+    let joined_path = env::join_paths(path_entries).unwrap_or_default();
+
+    Command::new(bin)
         .args(&args)
         .env("ANDROID_HOME", sdk_dir())
         .env("ANDROID_SDK_ROOT", sdk_dir())
         .env("ANDROID_AVD_HOME", avd_dir())
+        .env("ANDROID_EMULATOR_LAUNCHER_DIR", &emu_dir)
+        .env("PATH", joined_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

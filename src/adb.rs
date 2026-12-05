@@ -505,7 +505,9 @@ pub fn optimize(serial: &str, refresh: u32) -> Result<String, String> {
     let script = format!(
         "for k in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $k 0; done; \
          for o in $(cmd overlay list | grep -o '\\[x\\] [^ ]*emulation[^ ]*' | cut -c5-); do cmd overlay disable $o; done; \
+         cmd overlay enable com.android.internal.systemui.navbar.threebutton >/dev/null 2>&1; \
          cmd overlay disable com.android.internal.systemui.navbar.gestural >/dev/null 2>&1; \
+         am force-stop com.google.android.apps.nexuslauncher >/dev/null 2>&1; \
          settings put system peak_refresh_rate {refresh}; settings put system min_refresh_rate {refresh}; \
          settings put global wifi_scan_always_enabled 0; settings put global ble_scan_always_enabled 0; \
          settings put secure location_mode 0; \
